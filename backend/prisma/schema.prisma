@@ -1,0 +1,111 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  publicKey String   // Base64 encoded ECDH public key
+  signingKey String  // Base64 encoded Ed25519 public key
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  documents Document[]
+  capabilities Capability[]
+  auditEntries AuditEntry[]
+
+  @@map("users")
+}
+
+model Document {
+  id            String   @id @default(uuid())
+  docId         String   @unique // External document ID
+  ownerId       String
+  title         String   // Encrypted title
+  size          Int
+  mimeType      String
+  ciphertextRef String   // Reference to encrypted content in object store
+  metadataRef   String   // Reference to encrypted metadata
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  owner         User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  indexShards   IndexShard[]
+  wrappedKeys   WrappedKey[]
+  auditEntries  AuditEntry[]
+
+  @@map("documents")
+}
+
+model IndexShard {
+  id        String   @id @default(uuid())
+  docId     String
+  shardId   Int      // Shard index (0, 1, 2, ...)
+  objectRef String   // Reference to encrypted shard in object store
+  size      Int      // Size of encrypted shard
+  createdAt DateTime @default(now())
+
+  // Relations
+  document  Document @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@unique([docId, shardId])
+  @@map("index_shards")
+}
+
+model WrappedKey {
+  id        String   @id @default(uuid())
+  docId     String
+  userId    String
+  wrappedKey String  // Encrypted CEK for this user
+  createdAt DateTime @default(now())
+
+  // Relations
+  document  Document @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@unique([docId, userId])
+  @@map("wrapped_keys")
+}
+
+model Capability {
+  id           String   @id @default(uuid())
+  capabilityId String   @unique // External capability ID
+  docId        String
+  ownerId      String
+  recipientEmail String? // Optional recipient email
+  permissions  String[] // Array of permissions: ["read", "comment", "edit"]
+  expiresAt    DateTime
+  isRevoked    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  owner        User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@map("capabilities")
+}
+
+model AuditEntry {
+  id        String   @id @default(uuid())
+  docId     String
+  userId    String
+  action    String   // "create", "read", "update", "delete", "share", "search"
+  details   String   // JSON string with action details
+  signature String   // Ed25519 signature
+  createdAt DateTime @default(now())
+
+  // Relations
+  document  Document @relation(fields: [docId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("audit_entries")
+}
